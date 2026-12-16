@@ -1,12 +1,15 @@
 # Главный файл приложения
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Query
 from typing import List, Dict, Any
 from datetime import datetime
 
 app = FastAPI(
     title="ToDo лист API",
     description="API для управления задачами с использованием матрицы Эйзенхауэра",
-    version="1.0.0"
+    version="1.0.0",
+    contact={
+        "name": "Egor Baykov",
+    }
 )
 
 # Временное хранилище (позже будет заменено на PostgreSQL)
@@ -51,4 +54,117 @@ tasks_db: List[Dict[str, Any]] = [
         "completed": True,
         "created_at": datetime.now()
     },
+    {
+        "id": 5,
+        "title": "Посмотреть сериал",
+        "description": "Новый сезон любимого сериала",
+        "is_important": False,
+        "is_urgent": False,
+        "quadrant": "Q4",
+        "completed": True,
+        "created_at": datetime.now()
+    },
+    {
+        "id": 6,
+        "title": "Посмотреть сериал",
+        "description": "Новый сезон любимого сериала",
+        "is_important": False,
+        "is_urgent": False,
+        "quadrant": "Q3",
+        "completed": True,
+        "created_at": datetime.now()
+    },
 ]
+
+
+@app.get("/")
+async def get_tasks_stat() -> dict:
+    return {"api_title": app.title,
+            "api_description": app.description,
+            "api_version": app.version,
+            "api_author": app.contact["name"]
+            }
+
+@app.get("/tasks")
+async def get_all_tasks() -> dict:
+    return {
+        "count": len(tasks_db), # считает количество записей в хранилище
+        "tasks": tasks_db # выводит всё, чта есть в хранилище
+    }
+
+@app.get("/tasks/quadrant/{quadrant}")
+async def get_tasks_by_quadrant(quadrant: str) -> dict:
+    if quadrant not in ["Q1", "Q2", "Q3", "Q4"]:
+        raise HTTPException( #специальный класс в FastAPI для возврата HTTP ошибок.
+            #Не забудьте добавть его вызов в 1 строке
+                status_code=400,
+                detail="Неверный квадрант. Используйте: Q1, Q2, Q3, Q4" #текст, который будет
+            #   выведен пользователю
+    )
+    
+    filtered_tasks = [
+        task # ЧТО добавляем в список
+        for task in tasks_db # ОТКУДА берем элементы
+        if task["quadrant"] == quadrant # УСЛОВИЕ фильтрации
+    ]   
+
+    return {
+        "quadrant": quadrant,
+        "count": len(filtered_tasks),
+        "tasks": filtered_tasks
+    }   
+@app.get("/tasks/stats")
+async def get_tasks_stats() -> dict:
+    quadrant_counts = {
+        quadrant: sum(1 for task in tasks_db if task["quadrant"] == quadrant)
+        for quadrant in ["Q1", "Q2", "Q3", "Q4"]
+    }
+    return {
+        "total_tasks": len(tasks_db),
+        "by_quadrant": quadrant_counts,
+        "by_status": {
+            "completed": sum(1 for task in tasks_db if task["completed"]),
+            "pending": sum(1 for task in tasks_db if not task["completed"]),
+        }
+    }
+
+@app.get("/tasks/status/{status}")
+async def get_tasks_by_status(status: str) -> dict:
+    if status not in ["completed", "pending"]:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Статус '{status}' не найден. Используйте: completed, pending"
+        )
+
+    completed = status == "completed"
+    filtered_tasks = [task for task in tasks_db if task["completed"] == completed]
+    return {
+        "status": status,
+        "count": len(filtered_tasks),
+        "tasks": filtered_tasks,
+    }
+
+@app.get("/tasks/search")
+async def search_tasks(q: str = Query(..., min_length=2)) -> dict:
+    query = q.casefold()
+    matching_tasks = [
+        task
+        for task in tasks_db
+        if query in task["title"].casefold()
+        or (task["description"] and query in task["description"].casefold())
+    ]
+    return {
+        "query": q,
+        "count": len(matching_tasks),
+        "tasks": matching_tasks,
+    }
+
+@app.get("/tasks/{task_id}")
+async def get_task_by_id(task_id: int) -> dict:
+    task = next((task for task in tasks_db if task["id"] == task_id), None)
+    if not task:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Задача с id {task_id} не найдена"
+        )
+    return task
