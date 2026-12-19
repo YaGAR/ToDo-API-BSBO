@@ -1,7 +1,7 @@
 # Игнорируемые файлы для git
 venv/
 .venv/
-.main-venv/
+main-venv/
 
 #кэшированные файлы Python
 __pycache__/
