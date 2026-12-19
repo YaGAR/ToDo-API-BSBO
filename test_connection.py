@@ -1,6 +1,5 @@
 import asyncio
-from database import engine, init_db, Base
-from models import Task
+from database import engine, init_db
 from sqlalchemy import text
 
 async def test_connection():
@@ -24,7 +23,7 @@ async def test_connection():
     except Exception as e:
         print(f"\n ОШИБКА ПОДКЛЮЧЕНИЯ:")
         print(f" {e}")
-        print("\nПроверьте:")
+        print("\n Проверьте:")
         print(" 1. Правильно ли указан DATABASE_URL в .env")
         print(" 2. Доступен ли интернет")
         print(" 3. Работает ли Supabase проект")

@@ -1,4 +1,5 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, Date
+from datetime import date
 from sqlalchemy.sql import func
 from database import Base
 
@@ -33,8 +34,14 @@ class Task(Base):
         default=False
     )
 
-    quadrant = Column(
-        String(2), # Максимум 2 символа: "Q1", "Q2", "Q3", "Q4"
+    deadline_at = Column(
+        Date,
+        nullable=False
+    )
+
+    saved_quadrant = Column(
+        "quadrant",
+        String(2),
         nullable=False
     )
 
@@ -55,6 +62,18 @@ class Task(Base):
         nullable=True # NULL пока задача не завершена
     )
 
+    @property
+    def days_left(self) -> int:
+        return (self.deadline_at - date.today()).days
+
+    @property
+    def quadrant(self) -> str:
+        return self.calculate_quadrant()
+
+    @property
+    def is_urgent(self) -> bool:
+        return self.days_left <= 3
+
     def __repr__(self) -> str:
         return f"<Task(id={self.id}, title='{self.title}', quadrant='{self.quadrant}')>"
 
@@ -68,5 +87,17 @@ class Task(Base):
             "quadrant": self.quadrant,
             "completed": self.completed,
             "created_at": self.created_at,
-            "completed_at": self.completed_at
+            "completed_at": self.completed_at,
+            "deadline_at": self.deadline_at,
+            "days_left": self.days_left
         }
+
+    def calculate_quadrant(self) -> str:
+        if self.is_important and self.is_urgent:
+            return "Q1"
+        elif self.is_important and not self.is_urgent:
+            return "Q2"
+        elif not self.is_important and self.is_urgent:
+            return "Q3"
+        else:
+            return "Q4"

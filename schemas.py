@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 from typing import Optional
-from datetime import datetime
+from datetime import datetime, date
 # Базовая схема для Task.
 # Все поля, которые есть в нашей "базе данных" tasks_db
 class TaskBase(BaseModel):
@@ -16,9 +16,11 @@ class TaskBase(BaseModel):
     is_important: bool = Field(
         ...,
         description="Важность задачи")
-    is_urgent: bool = Field(
-        ...,
-        description="Срочность задачи")
+    deadline_at: date = Field(
+    ...,
+    description="Плановая дата выполнения задачи",
+    examples=["2026-12-25"]
+    )
 # Схема для создания новой задачи
 # Наследует все поля от TaskBase
 class TaskCreate(TaskBase):
@@ -39,9 +41,10 @@ class TaskUpdate(BaseModel):
     is_important: Optional[bool] = Field(
         None,
         description="Новая важность")
-    is_urgent: Optional[bool] = Field(
+    deadline_at: Optional[date] = Field(
         None,
-        description="Новая срочность")
+        description="Новая дата дедлайна"
+    )
     completed: Optional[bool] = Field(
         None,
         description="Статус выполнения")
@@ -63,5 +66,22 @@ class TaskResponse(TaskBase):
     created_at: datetime = Field(
         ...,
         description="Дата и время создания задачи")
+    is_urgent: bool = Field(
+        ...,
+        description="Автоматически рассчитанная срочность"
+    )
+    days_left: int = Field(
+        ...,
+        description="Количество дней до дедлайна"
+    )
     class Config: # Config класс для работы с ORM (понадобится после подключения СУБД)
+        from_attributes = True
+
+class TaskDeadlineResponse(BaseModel):
+    title: str
+    description: Optional[str]
+    created_at: datetime
+    days_left: int
+
+    class Config:
         from_attributes = True
