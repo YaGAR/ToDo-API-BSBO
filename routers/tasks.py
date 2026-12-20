@@ -1,11 +1,12 @@
 from fastapi import HTTPException, Query, APIRouter, status, Response, Depends
 from typing import List
-from datetime import datetime
+from datetime import date, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from schemas import TaskCreate, TaskUpdate, TaskResponse
 from database import get_async_session
-from models import Task
+from models import Task, User, UserRole
+from dependencies import get_current_user
 
 router = APIRouter(
     prefix="/tasks",
@@ -13,18 +14,35 @@ router = APIRouter(
     responses={404: {"description": "Not found"}},
 )
 
+def _visible_tasks_query(current_user: User):
+    query = select(Task)
+    if current_user.role != UserRole.ADMIN:
+        query = query.where(Task.user_id == current_user.id)
+    return query
+
+#@router.get("", response_model=List[TaskResponse])
+#async def get_all_tasks(
+    #db: AsyncSession = Depends(get_async_session)) -> List[TaskResponse]:
+    #result = await db.execute(select(Task))
+    #tasks = result.scalars().all()
+    #return tasks 
+
 @router.get("", response_model=List[TaskResponse])
 async def get_all_tasks(
-    db: AsyncSession = Depends(get_async_session)) -> List[TaskResponse]:
-    result = await db.execute(select(Task))
+    db: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user)
+) -> List[TaskResponse]:
+    result = await db.execute(_visible_tasks_query(current_user))
     tasks = result.scalars().all()
-    return tasks 
+
+    return [TaskResponse.model_validate(task) for task in tasks]
 
 @router.get("/quadrant/{quadrant}",
     response_model=List[TaskResponse])
 async def get_tasks_by_quadrant(
     quadrant: str,
-    db: AsyncSession = Depends(get_async_session)
+    db: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user)
 ) -> List[TaskResponse]:
     if quadrant not in ["Q1", "Q2", "Q3", "Q4"]:
         raise HTTPException( #специальный класс в FastAPI для возврата HTTP ошибок.
@@ -33,7 +51,7 @@ async def get_tasks_by_quadrant(
                 detail="Неверный квадрант. Используйте: Q1, Q2, Q3, Q4" #текст, который будет
             #   выведен пользователю
     )
-    result = await db.execute(select(Task))
+    result = await db.execute(_visible_tasks_query(current_user))
 
     tasks = result.scalars().all()
 
@@ -45,7 +63,8 @@ async def get_tasks_by_quadrant(
 @router.get("/status/{status}", response_model=List[TaskResponse])
 async def get_tasks_by_status(
     status: str,
-    db: AsyncSession = Depends(get_async_session)
+    db: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user)
 ) -> List[TaskResponse]:
     if status not in ["completed", "pending"]:
         raise HTTPException(
@@ -55,21 +74,35 @@ async def get_tasks_by_status(
 
     is_completed = (status == "completed")
     result = await db.execute(
-        select(Task).where(Task.completed == is_completed)
+        _visible_tasks_query(current_user).where(Task.completed == is_completed)
     )
 
     tasks = result.scalars().all()
 
     return tasks
 
+@router.get("/today", response_model=List[TaskResponse])
+async def get_tasks_due_today(
+    db: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user)
+) -> List[TaskResponse]:
+    result = await db.execute(
+        _visible_tasks_query(current_user)
+        .where(Task.deadline_at == date.today())
+        .where(Task.completed.is_(False))
+    )
+    tasks = result.scalars().all()
+    return [TaskResponse.model_validate(task) for task in tasks]
+
 @router.get("/search", response_model=List[TaskResponse])
 async def search_tasks(
     q: str = Query(..., min_length=2), 
-    db: AsyncSession = Depends(get_async_session)
+    db: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user)
 ) -> List[TaskResponse]:
     keyword = f"%{q.lower()}%"
     result = await db.execute(
-        select(Task).where(
+        _visible_tasks_query(current_user).where(
             (Task.title.ilike(keyword)) |
             (Task.description.ilike(keyword))
         )
@@ -83,11 +116,12 @@ async def search_tasks(
 @router.get("/{task_id}", response_model=TaskResponse)
 async def get_task_by_id(
         task_id: int,
-        db: AsyncSession = Depends(get_async_session)
+        db: AsyncSession = Depends(get_async_session),
+        current_user: User = Depends(get_current_user)
 ) -> TaskResponse:
  # SELECT * FROM tasks WHERE id = task_id
     result = await db.execute(
-        select(Task).where(Task.id == task_id)
+        _visible_tasks_query(current_user).where(Task.id == task_id)
     )
  # Получаем одну задачу или None
     task = result.scalar_one_or_none()
@@ -102,7 +136,8 @@ async def get_task_by_id(
 )
 async def create_task(
     task: TaskCreate,
-    db: AsyncSession = Depends(get_async_session)
+    db: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user)
 ) -> TaskResponse:
 
     # Создаем объект задачи
@@ -111,7 +146,8 @@ async def create_task(
         description=task.description,
         is_important=task.is_important,
         deadline_at=task.deadline_at,
-        completed=False
+        completed=False,
+        user_id=current_user.id
     )
 
     # Определяем квадрант
@@ -129,11 +165,12 @@ async def create_task(
 async def update_task(
     task_id: int,
     task_update: TaskUpdate,
-    db: AsyncSession = Depends(get_async_session)
+    db: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user)
 ) -> TaskResponse:
  # ШАГ 1: по аналогии с GET ищем задачу по ID
     result = await db.execute(
-        select(Task).where(Task.id == task_id)
+        _visible_tasks_query(current_user).where(Task.id == task_id)
     )
     # Получаем одну задачу или None
     task = result.scalar_one_or_none()
@@ -160,10 +197,11 @@ async def update_task(
 @router.patch("/{task_id}/complete", response_model=TaskResponse)
 async def complete_task(
     task_id: int,
-    db: AsyncSession = Depends(get_async_session)
+    db: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user)
 ) -> TaskResponse:
     result = await db.execute(
-        select(Task).where(Task.id == task_id)
+        _visible_tasks_query(current_user).where(Task.id == task_id)
     )
     task = result.scalar_one_or_none()
     if not task:
@@ -179,10 +217,11 @@ async def complete_task(
 @router.delete("/{task_id}", status_code=status.HTTP_200_OK)
 async def delete_task(
     task_id: int,
-    db: AsyncSession = Depends(get_async_session)
+    db: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(get_current_user)
 ) -> dict:
     result = await db.execute(
-        select(Task).where(Task.id == task_id)
+        _visible_tasks_query(current_user).where(Task.id == task_id)
     )
     task = result.scalar_one_or_none()
     if not task:

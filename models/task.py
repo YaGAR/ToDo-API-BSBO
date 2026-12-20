@@ -1,4 +1,5 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, Date
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, Date, ForeignKey
+from sqlalchemy.orm import relationship
 from datetime import date
 from sqlalchemy.sql import func
 from database import Base
@@ -6,16 +7,16 @@ from database import Base
 class Task(Base):
     __tablename__ = "tasks"
     id = Column(
-    Integer,
-    primary_key=True, # Первичный ключ
-    index=True, # Создать индекс для быстрого поиска
-    autoincrement=True # Автоматическая генерация
- )
+        Integer,
+        primary_key=True, # Первичный ключ
+        index=True, # Создать индекс для быстрого поиска
+        autoincrement=True # Автоматическая генерация
+    )
     
     title = Column(
         Text, # Text = текст неограниченной длины
         nullable=False # Не может быть NULL
- )
+    )
 
     description = Column(
         Text,
@@ -62,6 +63,18 @@ class Task(Base):
         nullable=True # NULL пока задача не завершена
     )
 
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"), # Внешний ключ на пользователя
+        nullable=False,
+        index=True
+    )
+
+    owner = relationship(
+        "User",
+        back_populates="tasks" # Обратная связь с пользователем
+    )
+
     @property
     def days_left(self) -> int:
         return (self.deadline_at - date.today()).days
@@ -89,7 +102,8 @@ class Task(Base):
             "created_at": self.created_at,
             "completed_at": self.completed_at,
             "deadline_at": self.deadline_at,
-            "days_left": self.days_left
+            "days_left": self.days_left,
+            "user_id": self.user_id
         }
 
     def calculate_quadrant(self) -> str:
